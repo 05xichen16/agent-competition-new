@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import time
@@ -16,6 +17,14 @@ DEFAULT_PLATFORM = "安居客"
 SIM_BASE_URL = os.getenv("SIM_BASE_URL", "http://7.225.29.223:8080")
 AGENT_USER_ID = os.getenv("AGENT_USER_ID", "")
 TIMEOUT = float(os.getenv("HTTP_TIMEOUT", "20"))
+MODEL_TIMEOUT = float(os.getenv("MODEL_TIMEOUT", "25"))
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL, logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("rent-agent")
 
 
 class ChatRequest(BaseModel):
@@ -50,6 +59,22 @@ class ToolResult:
         }
 
 
+class ModelClient:
+    def __init__(self) -> None:
+        self.session = requests.Session()
+        self.session.trust_env = False
+
+    def chat(self, model_ip: str, session_id: str, messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+        url = f"http://{model_ip}:8888/v1/chat/completions"
+        headers = {"Content-Type": "application/json", "Session-ID": session_id}
+        payload = {"model": "", "messages": messages, "stream": False}
+        logger.info("model_call_start session_id=%s model_ip=%s", session_id, model_ip)
+        resp = self.session.post(url, headers=headers, json=payload, timeout=MODEL_TIMEOUT)
+        resp.raise_for_status()
+        logger.info("model_call_done session_id=%s status=%s", session_id, resp.status_code)
+        return resp.json()
+
+
 class SimulatorClient:
     def __init__(self, user_id: str):
         self.user_id = user_id
@@ -71,17 +96,22 @@ class SimulatorClient:
     ) -> Dict[str, Any]:
         url = f"{SIM_BASE_URL}{path}"
         headers = self.house_headers if with_user else {}
+        logger.info("sim_api_call method=%s path=%s params=%s with_user=%s", method, path, params, with_user)
         try:
             resp = self.session.request(method, url, params=params, headers=headers, timeout=TIMEOUT)
         except requests.RequestException as exc:
+            logger.exception("sim_api_error method=%s path=%s", method, path)
             raise RuntimeError(f"仿真服务调用失败: {exc}") from exc
 
         if resp.status_code != 200:
+            logger.error("sim_api_http_error method=%s path=%s status=%s", method, path, resp.status_code)
             raise RuntimeError(f"仿真服务HTTP {resp.status_code}: {resp.text[:500]}")
 
         data = resp.json()
         if data.get("code") != 0:
+            logger.error("sim_api_code_error method=%s path=%s code=%s", method, path, data.get("code"))
             raise RuntimeError(f"仿真服务返回异常: {json.dumps(data, ensure_ascii=False)[:500]}")
+        logger.info("sim_api_done method=%s path=%s", method, path)
         return data
 
     def init_houses(self) -> Dict[str, Any]:
@@ -434,17 +464,23 @@ def pick_reference_house(message: str, state: SessionState) -> Optional[str]:
 
 
 def extract_house_fields(item: Dict[str, Any]) -> Dict[str, Any]:
+    noise_level = item.get("hidden_noise_level") or item.get("noise_level")
     return {
         "house_id": item.get("house_id"),
         "community": item.get("community"),
         "district": item.get("district"),
         "area": item.get("area"),
         "price": item.get("price"),
+        "area_sqm": item.get("area_sqm"),
+        "commute_to_xierqi": item.get("commute_to_xierqi"),
         "subway_distance": item.get("subway_distance"),
-        "noise_level": item.get("noise_level"),
+        "noise_level": noise_level,
         "tags": item.get("tags") or [],
         "status": item.get("status"),
         "elevator": item.get("elevator"),
+        "orientation": item.get("orientation"),
+        "decoration": item.get("decoration"),
+        "utilities_type": item.get("utilities_type"),
         "bedrooms": item.get("bedrooms"),
         "rental_type": item.get("rental_type"),
     }
@@ -453,6 +489,8 @@ def extract_house_fields(item: Dict[str, Any]) -> Dict[str, Any]:
 def local_post_filter(items: List[Dict[str, Any]], message: str) -> List[Dict[str, Any]]:
     # 保持默认顺序，只做稳定过滤
     out = items
+    # 兜底过滤掉不可租状态，避免指代到不可操作房源。
+    out = [x for x in out if x.get("status") in [None, "available", "可租"]]
     if "安静" in message:
         out = [x for x in out if x.get("noise_level") in ["安静", "中等", None]]
     if "不要临街" in message or "不临街" in message:
@@ -465,6 +503,163 @@ def local_post_filter(items: List[Dict[str, Any]], message: str) -> List[Dict[st
 def format_house_query_response(message: str, house_ids: List[str]) -> str:
     payload = {"message": message, "houses": house_ids}
     return json.dumps(payload, ensure_ascii=False)
+
+
+def safe_load_json(text: str) -> Optional[Dict[str, Any]]:
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, dict) else None
+    except Exception:
+        pass
+    m = re.search(r"```(?:json)?\s*({[\s\S]*?})\s*```", text)
+    if m:
+        try:
+            v = json.loads(m.group(1))
+            return v if isinstance(v, dict) else None
+        except Exception:
+            return None
+    return None
+
+
+def normalize_model_intent(data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(data, dict):
+        return {}
+    action = str(data.get("action", "unknown")).strip()
+    filters = data.get("filters") if isinstance(data.get("filters"), dict) else {}
+    out: Dict[str, Any] = {
+        "action": action or "unknown",
+        "house_id": data.get("house_id"),
+        "platform": data.get("platform"),
+        "community": data.get("community"),
+        "landmark_keyword": data.get("landmark_keyword"),
+        "facility_type": data.get("facility_type"),
+        "filters": filters,
+    }
+    if out["platform"] not in PLATFORMS:
+        out["platform"] = None
+    return out
+
+
+def infer_intent_with_model(
+    model_client: ModelClient,
+    model_ip: str,
+    session_id: str,
+    message: str,
+    state: SessionState,
+) -> Dict[str, Any]:
+    context = {
+        "last_house_id": state.last_house_id,
+        "first_house_id": state.first_house_id,
+        "last_community": state.last_community,
+        "last_result_ids": [x.get("house_id") for x in state.last_results if x.get("house_id")],
+        "current_filters": state.filters,
+        "current_platform": state.platform,
+    }
+    system_prompt = (
+        "你是租房Agent的意图识别器。"
+        "只输出JSON对象，不要输出其他文字。"
+        "action只能是：chat,query_houses,query_detail,query_subway_distance,query_listings,"
+        "query_community_houses,query_landmark_nearby,query_nearby_facilities,check_rentable,rent,terminate,offline,reset,unknown。"
+        "filters仅保留仿真API支持字段：district,area,min_price,max_price,bedrooms,rental_type,decoration,orientation,elevator,min_area,max_area,"
+        "subway_line,max_subway_dist,subway_station,utilities_type,available_from_before,commute_to_xierqi_max,sort_by,sort_order。"
+        "不要编造房源ID。"
+    )
+    user_prompt = json.dumps({"message": message, "context": context}, ensure_ascii=False)
+    logger.info("intent_infer_start session_id=%s message=%s", session_id, message[:120])
+    result = model_client.chat(
+        model_ip,
+        session_id,
+        [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+    )
+    content = (((result.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    intent = normalize_model_intent(safe_load_json(content))
+    logger.info("intent_infer_done session_id=%s action=%s", session_id, intent.get("action"))
+    return intent
+
+
+def merge_filters(model_filters: Dict[str, Any], rule_filters: Dict[str, Any]) -> Dict[str, Any]:
+    allowed = {
+        "district",
+        "area",
+        "min_price",
+        "max_price",
+        "bedrooms",
+        "rental_type",
+        "decoration",
+        "orientation",
+        "elevator",
+        "min_area",
+        "max_area",
+        "subway_line",
+        "max_subway_dist",
+        "subway_station",
+        "utilities_type",
+        "available_from_before",
+        "commute_to_xierqi_max",
+        "sort_by",
+        "sort_order",
+    }
+    merged = dict(rule_filters)
+    for k, v in model_filters.items():
+        if k not in allowed:
+            continue
+        if v is None:
+            continue
+        if isinstance(v, str) and not v.strip():
+            continue
+        merged[k] = v
+    return merged
+
+
+def refine_response_with_model(
+    model_client: ModelClient,
+    model_ip: str,
+    session_id: str,
+    user_message: str,
+    draft_response: str,
+) -> str:
+    house_payload = safe_load_json(draft_response)
+    if house_payload and isinstance(house_payload.get("houses"), list):
+        houses = [str(x) for x in house_payload.get("houses", []) if str(x).strip()]
+        draft_message = str(house_payload.get("message", "")).strip() or "已为您找到候选房源。"
+        system_prompt = (
+            "你是租房助手回复生成器。"
+            "你只能润色message，不得改动houses，不得新增任何未给出的事实。"
+            "只输出JSON对象，格式为{\"message\":\"...\"}。"
+        )
+        user_payload = {
+            "user_message": user_message,
+            "draft_message": draft_message,
+            "houses": houses,
+        }
+        result = model_client.chat(
+            model_ip,
+            session_id,
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)}],
+        )
+        content = (((result.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+        parsed = safe_load_json(content)
+        msg = draft_message
+        if parsed and isinstance(parsed.get("message"), str) and parsed["message"].strip():
+            msg = parsed["message"].strip()
+        return format_house_query_response(msg, houses)
+
+    system_prompt = (
+        "你是租房助手回复生成器。"
+        "你只能基于已给出的草稿回复进行润色，不得新增任何事实、数字、房源ID。"
+        "只输出自然语言文本。"
+    )
+    user_payload = {"user_message": user_message, "draft_response": draft_response}
+    result = model_client.chat(
+        model_ip,
+        session_id,
+        [{"role": "system", "content": system_prompt}, {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)}],
+    )
+    content = (((result.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    return content.strip() or draft_response
 
 
 def build_detail_text(detail: Dict[str, Any]) -> str:
@@ -492,6 +687,22 @@ def build_listings_text(house_id: str, listings_resp: Dict[str, Any]) -> str:
     return f"{house_id} 各平台挂牌：{'；'.join(parts)}。"
 
 
+def is_house_available(status: Any) -> bool:
+    val = str(status or "").strip().lower()
+    return val in {"available", "可租"}
+
+
+def parse_nearby_landmark_names(items: List[Dict[str, Any]]) -> List[str]:
+    names: List[str] = []
+    for x in items:
+        name = x.get("name")
+        if not name and isinstance(x.get("landmark"), dict):
+            name = x["landmark"].get("name")
+        if name:
+            names.append(str(name))
+    return names
+
+
 def update_state_by_items(state: SessionState, items: List[Dict[str, Any]]) -> None:
     state.last_all_results = items
     top_items = items[:5]
@@ -507,11 +718,13 @@ def update_state_by_items(state: SessionState, items: List[Dict[str, Any]]) -> N
 def build_app() -> FastAPI:
     app = FastAPI(title="rent-agent")
     sessions: Dict[str, SessionState] = {}
+    model_client = ModelClient()
 
     @app.post("/api/v1/chat")
     def chat(req: ChatRequest) -> Dict[str, Any]:
         started = time.time()
         tool_results: List[ToolResult] = []
+        logger.info("chat_in session_id=%s message=%s", req.session_id, req.message[:200])
 
         if not AGENT_USER_ID:
             raise HTTPException(status_code=500, detail="缺少环境变量 AGENT_USER_ID")
@@ -531,11 +744,35 @@ def build_app() -> FastAPI:
         platform = parse_platform(message)
         if platform:
             state.platform = platform
+        model_intent: Dict[str, Any] = {}
+        try:
+            model_intent = infer_intent_with_model(model_client, req.model_ip, req.session_id, message, state)
+            tool_results.append(
+                ToolResult("model.intent", True, json.dumps(model_intent, ensure_ascii=False)[:300])
+            )
+            if model_intent.get("platform"):
+                state.platform = model_intent["platform"]
+        except Exception as exc:
+            tool_results.append(ToolResult("model.intent", False, str(exc)))
 
         try:
+            action = str(model_intent.get("action", "")).strip()
+            model_house_id = model_intent.get("house_id")
+            model_community = model_intent.get("community")
+            model_landmark = model_intent.get("landmark_keyword")
+            model_facility_type = model_intent.get("facility_type")
+            logger.info(
+                "route_decision session_id=%s action=%s house_id=%s platform=%s",
+                req.session_id,
+                action,
+                model_house_id,
+                state.platform,
+            )
+
             # 租房动作
-            if any(k in message for k in ["我想租", "租这套", "租它", "帮我租"]):
-                house_id = pick_reference_house(message, state)
+            if action == "rent" or any(k in message for k in ["我想租", "租这套", "租它", "帮我租"]):
+                logger.info("route=rent session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定要租的房源ID（如 HF_67）或先筛选房源。"
                 else:
@@ -545,8 +782,9 @@ def build_app() -> FastAPI:
                     tool_results.append(ToolResult("api.houses.rent", True, json.dumps(rent_resp, ensure_ascii=False)[:300]))
                     response_text = f"已为您提交租房操作：{house_id}（平台：{p}）。"
 
-            elif "退租" in message:
-                house_id = pick_reference_house(message, state)
+            elif action == "terminate" or "退租" in message:
+                logger.info("route=terminate session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定要退租的房源ID。"
                 else:
@@ -555,8 +793,9 @@ def build_app() -> FastAPI:
                     tool_results.append(ToolResult("api.houses.terminate", True, json.dumps(resp, ensure_ascii=False)[:300]))
                     response_text = f"已提交退租操作：{house_id}（平台：{p}）。"
 
-            elif "下架" in message:
-                house_id = pick_reference_house(message, state)
+            elif action == "offline" or "下架" in message:
+                logger.info("route=offline session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定要下架的房源ID。"
                 else:
@@ -565,8 +804,9 @@ def build_app() -> FastAPI:
                     tool_results.append(ToolResult("api.houses.offline", True, json.dumps(resp, ensure_ascii=False)[:300]))
                     response_text = f"已提交下架操作：{house_id}（平台：{p}）。"
 
-            elif "可以租吗" in message:
-                house_id = pick_reference_house(message, state)
+            elif action == "check_rentable" or "可以租吗" in message:
+                logger.info("route=check_rentable session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先告诉我房源ID，或先让我给您筛选房源。"
                 else:
@@ -574,13 +814,14 @@ def build_app() -> FastAPI:
                     tool_results.append(ToolResult("api.houses.detail", True, json.dumps(detail, ensure_ascii=False)[:300]))
                     d = detail.get("data", {})
                     state.last_house_id = house_id
-                    if d.get("status") == "可租":
+                    if is_house_available(d.get("status")):
                         response_text = f"{house_id} 当前可租。"
                     else:
                         response_text = f"{house_id} 当前状态为 {d.get('status')}。"
 
-            elif "详细" in message or "详细情况" in message or "详情" in message:
-                house_id = pick_reference_house(message, state)
+            elif action == "query_detail" or "详细" in message or "详细情况" in message or "详情" in message:
+                logger.info("route=query_detail session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定房源ID，或先筛选一批房源。"
                 else:
@@ -589,8 +830,9 @@ def build_app() -> FastAPI:
                     state.last_house_id = house_id
                     response_text = build_detail_text(detail)
 
-            elif "离地铁" in message:
-                house_id = pick_reference_house(message, state)
+            elif action == "query_subway_distance" or "离地铁" in message:
+                logger.info("route=query_subway_distance session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定房源ID，或先筛选房源。"
                 else:
@@ -600,8 +842,9 @@ def build_app() -> FastAPI:
                     state.last_house_id = house_id
                     response_text = f"{house_id} 距最近地铁约 {d.get('subway_distance', '未知')} 米。"
 
-            elif wants_listing_compare(message):
-                house_id = pick_reference_house(message, state)
+            elif action == "query_listings" or wants_listing_compare(message):
+                logger.info("route=query_listings session_id=%s", req.session_id)
+                house_id = model_house_id or pick_reference_house(message, state)
                 if not house_id:
                     response_text = "请先指定房源ID（如 HF_67），或先筛选一批候选房源。"
                 else:
@@ -612,12 +855,13 @@ def build_app() -> FastAPI:
                     state.last_house_id = house_id
                     response_text = build_listings_text(house_id, listings)
 
-            elif wants_nearby_facilities(message) is not None:
-                community = parse_community_from_message(message, state)
+            elif action == "query_nearby_facilities" or wants_nearby_facilities(message) is not None:
+                logger.info("route=query_nearby_facilities session_id=%s", req.session_id)
+                community = model_community or parse_community_from_message(message, state)
                 if not community:
                     response_text = "请先告诉我小区名，或先筛选出一套房源后再查询周边配套。"
                 else:
-                    lm_type = wants_nearby_facilities(message)
+                    lm_type = model_facility_type or wants_nearby_facilities(message)
                     resp = client.nearby_landmarks(community, lm_type)
                     tool_results.append(
                         ToolResult("api.houses.nearby_landmarks", True, json.dumps(resp, ensure_ascii=False)[:300])
@@ -626,11 +870,24 @@ def build_app() -> FastAPI:
                     if not items:
                         response_text = f"{community} 附近暂无匹配的配套地标。"
                     else:
-                        names = [str(x.get("name")) for x in items[:5] if x.get("name")]
+                        names = parse_nearby_landmark_names(items[:5])
                         response_text = f"{community} 附近可参考：{'、'.join(names)}。"
 
-            elif parse_landmark_nearby_keyword(message):
-                keyword = parse_landmark_nearby_keyword(message)
+            elif action == "query_landmark_nearby" or parse_landmark_nearby_keyword(message):
+                logger.info("route=query_landmark_nearby session_id=%s", req.session_id)
+                keyword = model_landmark or parse_landmark_nearby_keyword(message)
+                if not keyword:
+                    response_text = format_house_query_response("请告诉我要查询的地标名（如 西二旗站、百度、国贸）。", [])
+                    status = "success"
+                    duration_ms = int((time.time() - started) * 1000)
+                    return {
+                        "session_id": req.session_id,
+                        "response": response_text,
+                        "status": status,
+                        "tool_results": [x.to_dict() for x in tool_results],
+                        "timestamp": int(time.time()),
+                        "duration_ms": duration_ms,
+                    }
                 lm_resp = client.search_landmark(keyword or "")
                 tool_results.append(ToolResult("api.landmarks.search", True, json.dumps(lm_resp, ensure_ascii=False)[:300]))
                 lm_items = ((lm_resp.get("data") or {}).get("items")) or []
@@ -651,8 +908,9 @@ def build_app() -> FastAPI:
                         f"为您找到{len(house_ids)}套“{keyword}附近”候选房源（最多展示5套）。", house_ids
                     )
 
-            elif "小区" in message and any(k in message for k in ["房源", "还有", "看看", "找"]):
-                community = parse_community_from_message(message, state)
+            elif action == "query_community_houses" or ("小区" in message and any(k in message for k in ["房源", "还有", "看看", "找"])):
+                logger.info("route=query_community_houses session_id=%s", req.session_id)
+                community = model_community or parse_community_from_message(message, state)
                 if not community:
                     response_text = format_house_query_response("请告诉我要查询的小区名。", [])
                 else:
@@ -669,8 +927,12 @@ def build_app() -> FastAPI:
                         f"为您找到{len(house_ids)}套该小区候选房源（最多展示5套）。", house_ids
                     )
 
-            elif is_search_query(message):
-                state.filters = parse_filters(message, state.filters)
+            elif action == "query_houses" or is_search_query(message):
+                logger.info("route=query_houses session_id=%s", req.session_id)
+                rule_filters = parse_filters(message, state.filters)
+                model_filters = model_intent.get("filters") if isinstance(model_intent.get("filters"), dict) else {}
+                state.filters = merge_filters(model_filters, rule_filters)
+                logger.info("query_filters session_id=%s filters=%s", req.session_id, state.filters)
                 api_resp = client.list_houses(state.filters, state.platform)
                 tool_results.append(ToolResult("api.houses.by_platform", True, json.dumps(api_resp, ensure_ascii=False)[:300]))
 
@@ -690,7 +952,7 @@ def build_app() -> FastAPI:
             else:
                 if message in ["你好", "您好", "hi", "hello"]:
                     response_text = "您好，我可以帮您筛选房源、查询详情、并执行租房/退租/下架操作。"
-                elif "重置" in message:
+                elif action == "reset" or "重置" in message:
                     init_resp = client.init_houses()
                     tool_results.append(ToolResult("api.houses.init", True, json.dumps(init_resp, ensure_ascii=False)[:300]))
                     response_text = "已完成房源数据重置。"
@@ -702,9 +964,26 @@ def build_app() -> FastAPI:
             status = "error"
             response_text = f"处理失败：{exc}"
             tool_results.append(ToolResult("agent", False, str(exc)))
+            logger.exception("chat_error session_id=%s", req.session_id)
+
+        if status == "success":
+            try:
+                logger.info("reply_refine_start session_id=%s", req.session_id)
+                response_text = refine_response_with_model(
+                    model_client=model_client,
+                    model_ip=req.model_ip,
+                    session_id=req.session_id,
+                    user_message=message,
+                    draft_response=response_text,
+                )
+                tool_results.append(ToolResult("model.reply", True, response_text[:300]))
+                logger.info("reply_refine_done session_id=%s", req.session_id)
+            except Exception as exc:
+                tool_results.append(ToolResult("model.reply", False, str(exc)))
+                logger.exception("reply_refine_error session_id=%s", req.session_id)
 
         duration_ms = int((time.time() - started) * 1000)
-        return {
+        resp = {
             "session_id": req.session_id,
             "response": response_text,
             "status": status,
@@ -712,6 +991,8 @@ def build_app() -> FastAPI:
             "timestamp": int(time.time()),
             "duration_ms": duration_ms,
         }
+        logger.info("chat_out session_id=%s status=%s duration_ms=%s", req.session_id, status, duration_ms)
+        return resp
 
     return app
 
