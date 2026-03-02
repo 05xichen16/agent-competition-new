@@ -353,7 +353,8 @@ TOOLS = [
             "description": (
                 "执行租房操作 — 将指定房源设为「已租」状态。"
                 "必须调用此接口才算正式完成租房，仅口头确认不算。"
-                "用户说'租这套''可以租吗''就这套了''帮我租''我要这个'等均需调用。"
+                "用户明确表达要下单/确认租下时才调用，如'租这套''就这套了''帮我租''我要这个'。"
+                "'可以租吗/能租吗/还在吗'仅是询问可租状态，不要直接调用本接口。"
                 "未指定平台时默认安居客。"
             ),
             "parameters": {
@@ -431,7 +432,8 @@ district只传简称：海淀、朝阳、大兴、通州、昌平、房山、西
 当用户提到这些词时，必须传area；不要只用district替代。
 
 ### 4. 租房/退租/下架操作
-用户表达租房意愿时（"租这套""可以租吗""就这套了""帮我租"等），必须调用rent_house。
+用户明确确认要租时（"租这套""就这套了""帮我租""我要这个"等）才调用rent_house。
+"可以租吗/能租吗/还在吗"属于可租状态查询，只调用get_house_by_id检查状态，不要直接rent_house。
 未指定平台默认安居客。退租和下架同理必须调用对应接口。
 
 ### 5. 严禁编造信息
@@ -694,6 +696,24 @@ def _try_fast_action(user_message, state):
     house_id = _resolve_house_id(text, state)
     platform = state.get("last_platform") or DEFAULT_PLATFORM
 
+    check_rentable_signals = ["可以租吗", "能租吗", "可租吗", "还能租吗", "还在吗"]
+    if any(k in text for k in check_rentable_signals):
+        if not house_id:
+            return None
+        output = execute_tool("get_house_by_id", {"house_id": house_id})
+        parsed = _safe_json_loads(output) or {}
+        data = parsed.get("data", parsed) if isinstance(parsed, dict) else {}
+        status = str(data.get("status", "")).strip()
+        if status in {"可租", "available", "AVAILABLE"}:
+            msg = f"{house_id} 当前可租。"
+        elif status:
+            msg = f"{house_id} 当前状态为{status}。"
+        else:
+            msg = f"已查询{house_id}状态，但未返回明确可租状态。"
+        return json.dumps({"message": msg, "houses": [house_id]}, ensure_ascii=False), [
+            {"name": "get_house_by_id", "success": _tool_success(output), "output": output[:500]}
+        ]
+
     if any(k in text for k in ["退租", "不租了"]):
         if not house_id:
             return None
@@ -710,7 +730,7 @@ def _try_fast_action(user_message, state):
             {"name": "take_offline", "success": _tool_success(output), "output": output[:500]}
         ]
 
-    rent_signals = ["租这套", "就这套", "帮我租", "我要这个", "我想租", "可以租吗", "定这套"]
+    rent_signals = ["租这套", "就这套", "帮我租", "我要这个", "我想租", "定这套"]
     if any(k in text for k in rent_signals):
         if not house_id:
             return None
