@@ -31,6 +31,14 @@ sessions = {}
 
 DEFAULT_PLATFORM = "安居客"
 
+LANDMARK_CACHE_TTL_SEC = 1800
+landmark_cache = {
+    "loaded_at": 0.0,
+    "items": [],
+    "name_to_id": {},
+    "subway_area_aliases": [],
+}
+
 # ============================================================
 # District normalization
 # ============================================================
@@ -55,6 +63,10 @@ def norm_district(val):
 def _extract_areas_from_text(text):
     content = str(text or "")
     found = [x for x in AREA_KEYWORDS if x in content]
+    # 缓存地标中的地铁站名（如"西二旗站" -> "西二旗"）也作为商圈候选
+    for alias in landmark_cache.get("subway_area_aliases", []):
+        if alias and alias in content:
+            found.append(alias)
     seen = set()
     return [x for x in found if not (x in seen or seen.add(x))]
 
@@ -488,6 +500,64 @@ def _safe_post(url, params=None, headers=None, timeout=15):
         return json.dumps({"error": str(e)}, ensure_ascii=False)
 
 
+def _build_landmark_cache(items):
+    name_to_id = {}
+    subway_aliases = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        lid = str(it.get("id") or "").strip()
+        if lid:
+            name_to_id[name] = lid
+        # 仅用地铁站名提取商圈候选，避免公司名污染area
+        if str(it.get("category") or "") == "subway":
+            alias = name.replace("地铁站", "").replace("站", "").strip()
+            if 2 <= len(alias) <= 8:
+                subway_aliases.append(alias)
+
+    seen = set()
+    subway_aliases = [x for x in subway_aliases if not (x in seen or seen.add(x))]
+    landmark_cache["items"] = items
+    landmark_cache["name_to_id"] = name_to_id
+    landmark_cache["subway_area_aliases"] = subway_aliases
+    landmark_cache["loaded_at"] = time.time()
+
+
+def refresh_landmark_cache(force=False):
+    now = time.time()
+    loaded_at = float(landmark_cache.get("loaded_at") or 0)
+    if not force and loaded_at and (now - loaded_at) < LANDMARK_CACHE_TTL_SEC:
+        return True
+
+    text = _safe_get(f"{API_BASE}/api/landmarks")
+    data = _safe_json_loads(text)
+    if not isinstance(data, dict):
+        return False
+    if data.get("code") not in (None, 0):
+        return False
+    items, _ = _extract_items_and_total(data)
+    if not items and isinstance((data.get("data") or {}).get("items"), list):
+        items = (data.get("data") or {}).get("items")
+    if not isinstance(items, list):
+        return False
+    _build_landmark_cache(items)
+    logger.info("Landmark cache refreshed: %s items", len(items))
+    return True
+
+
+def resolve_landmark_id(value):
+    if not value:
+        return value
+    text = str(value).strip()
+    if re.match(r"^[A-Z]+_\d+$", text):
+        return text
+    lid = landmark_cache.get("name_to_id", {}).get(text)
+    return lid or text
+
+
 # ============================================================
 # Tool execution
 # ============================================================
@@ -591,8 +661,9 @@ def execute_tool(name, args, user_text=None):
             return text
 
     elif name == "get_houses_nearby":
+        landmark_id = resolve_landmark_id(args.get("landmark_id"))
         params = _strip_none({
-            "landmark_id": args.get("landmark_id"),
+            "landmark_id": landmark_id,
             "max_distance": args.get("max_distance"),
             "listing_platform": args.get("listing_platform"),
             "page": args.get("page"),
@@ -929,6 +1000,9 @@ def run_agent(model_ip, session_id, user_message):
     state = session["state"]
     state["explicit_sort_requested"] = _has_explicit_sort_requirement(user_message)
 
+    # 地标缓存按TTL刷新，供商圈纠偏与地标ID解析使用
+    refresh_landmark_cache(force=False)
+
     if not session["initialized"]:
         try:
             _safe_post(f"{API_BASE}/api/houses/init", headers=_headers())
@@ -1177,5 +1251,6 @@ if __name__ == "__main__":
         USER_ID = sys.argv[1]
     if len(sys.argv) > 2:
         API_BASE = sys.argv[2]
+    refresh_landmark_cache(force=True)
     logger.info(f"Agent v4 starting on :8191 | user={USER_ID} | api={API_BASE}")
     app.run(host="0.0.0.0", port=8191, debug=False)
