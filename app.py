@@ -42,16 +42,30 @@ landmark_cache = {
 # ============================================================
 # District normalization
 # ============================================================
-DISTRICT_NORM = {
+BASE_DISTRICT_NORM = {
     "海淀区": "海淀", "朝阳区": "朝阳", "大兴区": "大兴", "通州区": "通州",
     "昌平区": "昌平", "房山区": "房山", "西城区": "西城", "丰台区": "丰台",
     "顺义区": "顺义", "东城区": "东城",
 }
 
-AREA_KEYWORDS = [
+BASE_AREA_KEYWORDS = [
     "望京", "西二旗", "上地", "清河", "国贸", "中关村", "回龙观",
     "天通苑", "双井", "亦庄", "通州北苑", "三里屯", "酒仙桥"
 ]
+
+DISTRICT_NORM = dict(BASE_DISTRICT_NORM)
+AREA_KEYWORDS = list(BASE_AREA_KEYWORDS)
+DYNAMIC_TAGS = []
+
+BASE_TAG_ALIASES = {
+    "包水电": "免水电费",
+    "免水电": "免水电费",
+    "无中介": "无中介",
+    "免中介": "无中介",
+    "可短租": "可短租",
+    "可月付": "可月付",
+    "南北通透": "南北通透",
+}
 
 def norm_district(val):
     if not val:
@@ -93,6 +107,30 @@ def _normalize_search_args_by_user(args, user_text):
     out = dict(args)
     out["area"] = _merge_csv_values(out.get("area"), areas)
     return out
+
+
+def _extract_tag_filters_from_text(user_text):
+    content = str(user_text or "")
+    content_lower = content.lower()
+    matched = []
+    seen = set()
+
+    for keyword, tag_val in BASE_TAG_ALIASES.items():
+        if keyword in content or keyword.lower() in content_lower:
+            if tag_val not in seen:
+                seen.add(tag_val)
+                matched.append(tag_val)
+
+    for tag in DYNAMIC_TAGS:
+        t = str(tag or "").strip()
+        if not t:
+            continue
+        if t in content or t.lower() in content_lower:
+            if t not in seen:
+                seen.add(t)
+                matched.append(t)
+
+    return matched
 
 
 # ============================================================
@@ -388,6 +426,76 @@ def _safe_post(url, params=None, headers=None, timeout=15):
         return resp.text
     except Exception as e:
         return json.dumps({"error": str(e)}, ensure_ascii=False)
+
+
+def refresh_search_vocab_once(max_pages=30, page_size=200):
+    """服务启动时调用一次：从房源数据动态构建 area 词表和 district 规范化映射。"""
+    area_keywords = list(BASE_AREA_KEYWORDS)
+    area_seen = set(area_keywords)
+    district_norm = dict(BASE_DISTRICT_NORM)
+    district_seen = {str(v).strip() for v in district_norm.values() if str(v).strip()}
+    tag_seen = set()
+
+    page = 1
+    total_pages = 1
+    loaded_any = False
+
+    while page <= total_pages and page <= max_pages:
+        params = {"page": page, "page_size": page_size}
+        text = _safe_get(f"{API_BASE}/api/houses/by_platform", params=params, headers=_headers())
+        data = _safe_json_loads(text)
+        if not isinstance(data, dict) or data.get("code") not in (None, 0):
+            break
+
+        items, total = _extract_items_and_total(data)
+        if page == 1:
+            total_pages = max(1, (int(total) + page_size - 1) // page_size) if total else 1
+        if not items:
+            break
+
+        loaded_any = True
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+
+            area = str(it.get("area") or "").strip()
+            if area and len(area) >= 2 and area not in area_seen:
+                area_seen.add(area)
+                area_keywords.append(area)
+
+            district = str(it.get("district") or "").strip()
+            if district:
+                norm = district.rstrip("区").strip()
+                if norm:
+                    district_seen.add(norm)
+
+            tags = it.get("tags") or []
+            if isinstance(tags, list):
+                for t in tags:
+                    tag = str(t or "").strip()
+                    if tag:
+                        tag_seen.add(tag)
+
+        page += 1
+
+    if not loaded_any:
+        logger.warning("Search vocab init skipped: failed to load houses from /api/houses/by_platform")
+        return False
+
+    for norm in district_seen:
+        district_norm[norm] = norm
+        district_norm[f"{norm}区"] = norm
+
+    AREA_KEYWORDS[:] = area_keywords
+    DISTRICT_NORM.clear()
+    DISTRICT_NORM.update(district_norm)
+    DYNAMIC_TAGS[:] = sorted(tag_seen, key=len, reverse=True)
+
+    logger.info(
+        "Search vocab initialized once: areas=%s districts=%s tags=%s",
+        len(AREA_KEYWORDS), len(district_seen), len(DYNAMIC_TAGS)
+    )
+    return True
 
 
 def _build_landmark_cache(items):
@@ -990,17 +1098,11 @@ def run_agent(model_ip, session_id, user_message):
                         filtered_items = [it for it in filtered_items
                                           if isinstance(it, dict) and
                                           str(it.get("hidden_noise_level", "")).strip() == "安静"]
-                    TAG_FILTERS = {
-                        "包水电": "免水电费", "免水电": "免水电费",
-                        "无中介": "无中介", "免中介": "无中介",
-                        "可短租": "可短租", "可月付": "可月付",
-                        "南北通透": "南北通透",
-                    }
-                    for keyword, tag_val in TAG_FILTERS.items():
-                        if keyword in user_lower:
-                            filtered_items = [it for it in filtered_items
-                                              if isinstance(it, dict) and
-                                              tag_val in (it.get("tags") or [])]
+                    matched_tags = _extract_tag_filters_from_text(raw_user_message)
+                    for tag_val in matched_tags:
+                        filtered_items = [it for it in filtered_items
+                                          if isinstance(it, dict) and
+                                          tag_val in (it.get("tags") or [])]
 
                     ids = [str(it["house_id"]) for it in filtered_items
                            if isinstance(it, dict) and it.get("house_id")]
@@ -1265,6 +1367,7 @@ if __name__ == "__main__":
         USER_ID = sys.argv[1]
     if len(sys.argv) > 2:
         API_BASE = sys.argv[2]
+    refresh_search_vocab_once()
     refresh_landmark_cache(force=True)
     logger.info(f"Agent v4 starting on :8191 | user={USER_ID} | api={API_BASE}")
     app.run(host="0.0.0.0", port=8191, debug=False)
