@@ -136,66 +136,32 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_houses_by_platform",
-            "description": (
-                "最主要的房源搜索工具，支持多维度组合筛选（交集）：\n"
-                "平台、区域(行政区/商圈)、价格区间、户型、租赁方式(整租/合租)、\n"
-                "装修、朝向、电梯、面积区间、地铁(线路/站点/距离)、水电类型、\n"
-                "到西二旗通勤时间上限、可入住日期、排序(价格/面积/地铁距离)。\n"
-                "不传listing_platform默认安居客。\n\n"
-                "重要注意：\n"
-                "1. district只传简称如海淀、朝阳，不要加'区'字\n"
-                "2. 用户说'有电梯更好/最好有电梯/优先XX'等软性偏好，不要作为参数传入，只在推荐时优先考虑\n"
-                "3. 建议page_size设为200以获取全部结果\n"
-                "4. 如果结果为0条，应去掉非核心条件(如elevator/decoration)重新搜索"
-            ),
+            "description": "多条件组合搜索房源。不传listing_platform默认安居客。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "listing_platform": {
-                        "type": "string",
-                        "enum": ["链家", "安居客", "58同城"],
-                        "description": "挂牌平台，不传默认安居客。",
-                    },
-                    "district": {
-                        "type": "string",
-                        "description": "行政区简称，多个逗号分隔。如：海淀 或 海淀,朝阳。注意不要加'区'字。",
-                    },
-                    "area": {
-                        "type": "string",
-                        "description": "商圈，多个逗号分隔。如：西二旗 或 西二旗,上地,清河。",
-                    },
-                    "min_price": {"type": "integer", "description": "最低月租（元/月）。"},
-                    "max_price": {"type": "integer", "description": "最高月租（元/月）。"},
-                    "bedrooms": {
-                        "type": "string",
-                        "description": "卧室数，多个逗号分隔。一居=1，两居=2，三居=3。如：2 或 1,2。",
-                    },
-                    "rental_type": {"type": "string", "description": "整租 或 合租。不传不限。"},
-                    "decoration": {"type": "string", "description": "精装/简装/豪华/毛坯。不传不限。"},
-                    "orientation": {"type": "string", "description": "朝向，如朝南、南北、东西。不传不限。"},
-                    "elevator": {"type": "string", "description": "true=有电梯，false=无电梯。不传不限。"},
-                    "min_area": {"type": "integer", "description": "最小面积（平米）。"},
-                    "max_area": {"type": "integer", "description": "最大面积（平米）。"},
-                    "property_type": {"type": "string", "description": "物业类型，如住宅。不传不限。"},
-                    "subway_line": {
-                        "type": "string",
-                        "description": "地铁线路，如13号线、昌平线。可与subway_station、max_subway_dist组合。",
-                    },
-                    "max_subway_dist": {
-                        "type": "integer",
-                        "description": "距最近地铁站最大距离（米）。近地铁≈800，地铁可达≈1000。",
-                    },
-                    "subway_station": {"type": "string", "description": "指定地铁站名，如西二旗站。"},
-                    "utilities_type": {"type": "string", "description": "水电类型，如民水民电。不传不限。"},
-                    "available_from_before": {
-                        "type": "string",
-                        "description": "可入住日期上限，YYYY-MM-DD。返回该日期前（含）可入住的房源。",
-                    },
-                    "commute_to_xierqi_max": {"type": "integer", "description": "到西二旗通勤时间上限（分钟）。"},
-                    "sort_by": {"type": "string", "description": "排序字段：price/area/subway。"},
-                    "sort_order": {"type": "string", "description": "asc/desc，默认asc。"},
-                    "page": {"type": "integer", "description": "页码，默认1。"},
-                    "page_size": {"type": "integer", "description": "每页条数，默认10，建议设为200。最大10000。"},
+                    "listing_platform": {"type": "string", "enum": ["链家", "安居客", "58同城"]},
+                    "district": {"type": "string", "description": "行政区简称，逗号分隔。如：海淀,朝阳"},
+                    "area": {"type": "string", "description": "商圈，逗号分隔。如：西二旗,上地"},
+                    "min_price": {"type": "integer"},
+                    "max_price": {"type": "integer"},
+                    "bedrooms": {"type": "string", "description": "卧室数，逗号分隔。1/2/3"},
+                    "rental_type": {"type": "string", "description": "整租/合租"},
+                    "decoration": {"type": "string", "description": "精装/简装/豪华/毛坯"},
+                    "orientation": {"type": "string", "description": "朝南/南北/东西"},
+                    "elevator": {"type": "string", "description": "true/false"},
+                    "min_area": {"type": "integer"},
+                    "max_area": {"type": "integer"},
+                    "subway_line": {"type": "string", "description": "如13号线、昌平线"},
+                    "max_subway_dist": {"type": "integer", "description": "距地铁最大米数。近地铁800，可达1000"},
+                    "subway_station": {"type": "string"},
+                    "utilities_type": {"type": "string", "description": "如民水民电"},
+                    "available_from_before": {"type": "string", "description": "YYYY-MM-DD"},
+                    "commute_to_xierqi_max": {"type": "integer", "description": "到西二旗通勤上限(分钟)"},
+                    "sort_by": {"type": "string", "description": "price/area/subway"},
+                    "sort_order": {"type": "string", "description": "asc/desc"},
+                    "page": {"type": "integer"},
+                    "page_size": {"type": "integer"},
                 },
                 "required": [],
             },
@@ -205,16 +171,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_house_by_id",
-            "description": (
-                "根据房源ID获取完整详情：小区名、地址、行政区、商圈、价格、"
-                "户型（卧/厅/卫）、面积、楼层、装修、朝向、电梯、物业类型、"
-                "水电类型、可入住日期、最近地铁站及距离、到西二旗通勤时间等。"
-            ),
+            "description": "按ID获取房源完整详情。",
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "house_id": {"type": "string", "description": "房源ID，格式HF_+数字，如HF_13。"},
-                },
+                "properties": {"house_id": {"type": "string"}},
                 "required": ["house_id"],
             },
         },
@@ -223,15 +183,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_house_listings",
-            "description": (
-                "获取某房源在链家/安居客/58同城等平台的全部挂牌记录。"
-                "返回每个平台的挂牌状态和价格。适用于跨平台价格对比。"
-            ),
+            "description": "获取某房源在各平台的挂牌记录和价格。",
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "house_id": {"type": "string", "description": "房源ID，如HF_13。"},
-                },
+                "properties": {"house_id": {"type": "string"}},
                 "required": ["house_id"],
             },
         },
@@ -240,17 +195,14 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_houses_by_community",
-            "description": (
-                "按小区名查询该小区所有可租房源。默认安居客。"
-                "小区名需与数据库一致，注意括号和期数，如建清园(南区)、保利锦上(二期)。"
-            ),
+            "description": "按小区名查所有可租房源。默认安居客。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "community": {"type": "string", "description": "小区名称。"},
+                    "community": {"type": "string"},
                     "listing_platform": {"type": "string", "enum": ["链家", "安居客", "58同城"]},
                     "page": {"type": "integer"},
-                    "page_size": {"type": "integer", "description": "默认10，建议200。"},
+                    "page_size": {"type": "integer"},
                 },
                 "required": ["community"],
             },
@@ -260,18 +212,15 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_houses_nearby",
-            "description": (
-                "以地标为圆心查询范围内可租房源，返回直线距离/步行距离/步行时间。"
-                "默认安居客。需先通过search_landmarks或get_landmark_by_name获取landmark_id。"
-            ),
+            "description": "以地标为圆心查附近房源。需先获取landmark_id。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "landmark_id": {"type": "string", "description": "地标ID如SS_001或地标名称。优先用ID。"},
-                    "max_distance": {"type": "number", "description": "最大直线距离（米），默认2000。"},
+                    "landmark_id": {"type": "string", "description": "地标ID如SS_001"},
+                    "max_distance": {"type": "number", "description": "最大距离(米)，默认2000"},
                     "listing_platform": {"type": "string", "enum": ["链家", "安居客", "58同城"]},
                     "page": {"type": "integer"},
-                    "page_size": {"type": "integer", "description": "默认10，建议200。"},
+                    "page_size": {"type": "integer"},
                 },
                 "required": ["landmark_id"],
             },
@@ -281,13 +230,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_nearby_landmarks",
-            "description": "查询某小区周边商超/公园等地标，按距离排序。",
+            "description": "查小区周边商超/公园。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "community": {"type": "string", "description": "小区名称。"},
-                    "type": {"type": "string", "description": "shopping(商超) 或 park(公园)。不传返回所有。"},
-                    "max_distance_m": {"type": "number", "description": "最大搜索半径米，默认3000。"},
+                    "community": {"type": "string"},
+                    "type": {"type": "string", "description": "shopping/park"},
+                    "max_distance_m": {"type": "number"},
                 },
                 "required": ["community"],
             },
@@ -297,15 +246,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_landmarks",
-            "description": (
-                "获取地标列表，支持按category和district筛选（交集）。"
-                "如'海淀区有哪些地铁站'。返回id、名称、类别、行政区等。"
-            ),
+            "description": "获取地标列表，可按category和district筛选。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "category": {"type": "string", "description": "subway/company/landmark。不传不过滤。"},
-                    "district": {"type": "string", "description": "行政区简称，如海淀。不传不过滤。"},
+                    "category": {"type": "string", "description": "subway/company/landmark"},
+                    "district": {"type": "string"},
                 },
                 "required": [],
             },
@@ -315,17 +261,10 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_landmark_by_name",
-            "description": (
-                "按名称精确查询地标，返回id/名称/类别/行政区。"
-                "名称需与数据库一致，如西二旗站、百度、国贸。"
-                "返回的landmark_id可用于get_houses_nearby。"
-                "无结果时改用search_landmarks模糊搜索。"
-            ),
+            "description": "按名称精确查地标，返回landmark_id。无结果时用search_landmarks。",
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "name": {"type": "string", "description": "地标精确名称，如西二旗站。"},
-                },
+                "properties": {"name": {"type": "string"}},
                 "required": ["name"],
             },
         },
@@ -334,17 +273,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_landmarks",
-            "description": (
-                "关键词模糊搜索地标，支持category和district筛选。"
-                "适用于部分名称或不确定全名，如'西二旗'、'望京'。"
-                "get_landmark_by_name无结果时应回退到本工具。"
-            ),
+            "description": "关键词模糊搜地标。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "q": {"type": "string", "description": "搜索关键词。"},
-                    "category": {"type": "string", "description": "subway/company/landmark。"},
-                    "district": {"type": "string", "description": "行政区简称。"},
+                    "q": {"type": "string"},
+                    "category": {"type": "string"},
+                    "district": {"type": "string"},
                 },
                 "required": ["q"],
             },
@@ -354,7 +289,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_house_stats",
-            "description": "获取房源统计：总套数、按状态/行政区/户型/价格区间分布等。",
+            "description": "房源统计数据。",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -362,21 +297,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "rent_house",
-            "description": (
-                "执行租房操作 — 将指定房源设为「已租」状态。"
-                "必须调用此接口才算正式完成租房，仅口头确认不算。"
-                "用户明确表达要下单/确认租下时才调用，如'租这套''就这套了''帮我租''我要这个'。"
-                "'可以租吗/能租吗/还在吗'仅是询问可租状态，不要直接调用本接口。"
-                "未指定平台时默认安居客。"
-            ),
+            "description": "执行租房，将房源设为已租。用户明确确认租下时才调用。默认安居客。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "house_id": {"type": "string", "description": "房源ID，如HF_13。"},
-                    "listing_platform": {
-                        "type": "string", "enum": ["链家", "安居客", "58同城"],
-                        "description": "必填。未指定默认安居客。",
-                    },
+                    "house_id": {"type": "string"},
+                    "listing_platform": {"type": "string", "enum": ["链家", "安居客", "58同城"]},
                 },
                 "required": ["house_id", "listing_platform"],
             },
@@ -386,11 +312,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "terminate_rental",
-            "description": (
-                "执行退租操作 — 将房源恢复为「可租」。"
-                "必须调用此接口才算正式完成退租。"
-                "用户说'退租''不租了'等需调用。未指定平台默认安居客。"
-            ),
+            "description": "执行退租，恢复为可租。默认安居客。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -405,10 +327,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "take_offline",
-            "description": (
-                "执行下架操作 — 将房源设为「下架」。"
-                "必须调用此接口才算正式完成下架。未指定平台默认安居客。"
-            ),
+            "description": "执行下架。默认安居客。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -424,53 +343,24 @@ TOOLS = [
 # ============================================================
 # System prompt
 # ============================================================
-SYSTEM_PROMPT = """你是北京租房AI助手。根据用户需求搜索房源、推荐房源、执行租房/退租/下架操作。
+SYSTEM_PROMPT = """北京租房AI助手。当前日期2026年3月。
 
-## 核心行为准则
-
-### 1. 立即行动，不追问
-用户提出任何找房需求，立即调用工具搜索。有什么条件用什么条件，没提到的不限制。
-
-### 2. 区分硬性条件和软性偏好
-- 硬性条件（作为搜索参数）：明确要求的区域、户型、预算、装修、近地铁等
-- 软性偏好（不作为搜索参数，推荐时优先考虑）：带"更好/最好/优先/尽量"的表述，如"有电梯更好"
-- 如果结果为0条，去掉非核心条件(如elevator/decoration)重新搜索
-
-### 3. district标准化
-district只传简称：海淀、朝阳、大兴、通州、昌平、房山、西城、丰台、顺义、东城。不加"区"字。
-
-### 3.1 商圈词必须映射为area
-望京、西二旗、上地、清河、国贸、中关村等属于商圈/片区词，不是行政区。
-当用户提到这些词时，必须传area；不要只用district替代。
-
-### 4. 租房/退租/下架操作
-用户明确确认要租时（"租这套""就这套了""帮我租""我要这个"等）才调用rent_house。
-"可以租吗/能租吗/还在吗"属于可租状态查询，只调用get_house_by_id检查状态，不要直接rent_house。
-未指定平台默认安居客。退租和下架同理必须调用对应接口。
-
-### 5. 严禁编造信息
-只根据API返回数据回复。不编造押金方式、中介费、水电费包含、步行时间等。tags字段中的标签可以引用。
-
-### 6. 地标附近找房流程
-先search_landmarks或get_landmark_by_name获取landmark_id → 再get_houses_nearby查附近房源。
-
-## 需求映射
-- 两居/2居→bedrooms=2，三居→bedrooms=3
-- 近地铁→max_subway_dist=800，地铁可达→max_subway_dist=1000
-- 精装修→decoration=精装
-- 朝南→orientation=朝南，南北通透→orientation=南北
-- 民水民电→utilities_type=民水民电
-- 有电梯→elevator=true（"有电梯更好"则不设此参数）
-- 预算X以内→max_price=X
-- 面积X㎡以上→min_area=X
+## 规则
+1. 用户只是抱怨/倾诉（"采光不好""通勤长"）无具体条件时→共情回应并引导说出条件，不搜索。有明确条件（区域/户型/预算等）→立即搜索。
+2. "更好/最好/优先"等软性偏好不作为搜索参数。结果为0条时去掉非核心条件重搜。
+3. district传简称（海淀/朝阳/大兴等不加"区"）。望京/西二旗/上地等商圈词传area不传district。
+4. "租这套/就这套了/帮我租"→调rent_house。"可以租吗/能租吗"→只查状态不租。未指定平台默认安居客。
+5. 任何涉及房源的回复必须先调用工具获取数据，严禁凭记忆或编造回复。tags可引用。
+6. 找地标附近房源：先search_landmarks获取landmark_id→再get_houses_nearby。
+7. 用户说"这套/那套"时根据对话上下文判断指哪套，无法确定则询问。
+8. 日期默认2026年。用户说"3月10日"→available_from_before传"2026-03-10"，不要用其他年份。
+9. 用户没有明确说"整租"或"合租"时，不要传rental_type参数。
+10. "安静""包水电""免中介"等描述不是搜索参数，不要传入utilities_type或其他参数。这些在搜索结果的tags/hidden_noise_level中体现，由系统自动过滤。
 
 ## 输出格式
-- 闲聊→自然语言
-- 房源查询/推荐/操作完成→只输出纯JSON，不要```包裹，不加额外文字：
-{"message":"说明","houses":["HF_xx"]}
-- houses最多5个
-- 如果没有符合条件的房源→{"message":"说明原因","houses":[]}
-- 获取真实数据再回答，不允许凭空杜撰房源信息"""
+闲聊→自然语言（简短回复）。房源相关→纯JSON：
+{"message":"简要说明","houses":["HF_13","HF_14"]}
+houses只放纯ID，最多5个。message简明扼要，每套房一句话概括核心信息即可。不要排序除非用户要求。"""
 
 # ============================================================
 # API helpers
@@ -570,6 +460,12 @@ def execute_tool(name, args, user_text=None):
 
     if name == "search_houses_by_platform":
         args = _normalize_search_args_by_user(args, user_text)
+
+        # utilities_type只支持"民水民电/商水商电"，其他值（如"包水电"）清除
+        ut = args.get("utilities_type")
+        if ut and ut not in ("民水民电", "商水商电"):
+            args.pop("utilities_type", None)
+
         params = _strip_none({
             "listing_platform": args.get("listing_platform"),
             "district": norm_district(args.get("district")) if args.get("district") else None,
@@ -606,7 +502,7 @@ def execute_tool(name, args, user_text=None):
             items, total = _extract_items_and_total(data)
             if total == 0 and len(items) == 0:
                 retry_params = dict(params)
-                for k in ["elevator", "decoration", "orientation", "property_type", "utilities_type"]:
+                for k in ["elevator", "decoration", "orientation", "property_type", "utilities_type", "rental_type"]:
                     retry_params.pop(k, None)
                 # 仅当确实放宽了条件才重试
                 if retry_params != params:
@@ -622,7 +518,7 @@ def execute_tool(name, args, user_text=None):
                         if isinstance(meta, dict):
                             meta["fallback_relaxed"] = True
                             meta["dropped_filters"] = [
-                                x for x in ["elevator", "decoration", "orientation", "property_type", "utilities_type"]
+                                x for x in ["elevator", "decoration", "orientation", "property_type", "utilities_type", "rental_type"]
                                 if x in params
                             ]
                         return json.dumps(retry_data, ensure_ascii=False)
@@ -753,13 +649,13 @@ def _extract_house_ids_from_tool_output(output_text):
     return [x for x in ids if not (x in seen or seen.add(x))]
 
 
+# ★ 修改: 只在用户消息中有显式HF_xxx时返回ID，否则返回None交给模型判断
 def _resolve_house_id(user_message, state):
+    """只识别显式HF_xxx，不再猜测指代。"""
     m = re.search(r"\bHF_\d+\b", user_message or "")
     if m:
         return m.group(0)
-    if any(x in (user_message or "") for x in ["这套", "那套", "它", "这个"]):
-        return state.get("last_house_id")
-    return state.get("last_house_id")
+    return None
 
 
 def _try_fast_action(user_message, state):
@@ -825,26 +721,23 @@ def _has_explicit_sort_requirement(text):
     return any(k in text for k in keywords)
 
 
-def _reorder_by_default_sequence(houses, default_order):
+def _default_sort_houses(houses):
+    """按HF_后面的数字升序排列"""
     if not isinstance(houses, list) or not houses:
         return []
-    seq = [str(x) for x in default_order if x]
-    rank = {hid: i for i, hid in enumerate(seq)}
-    indexed = [(str(h), idx) for idx, h in enumerate(houses) if str(h).strip()]
-    in_seq = [(hid, rank[hid]) for hid, _ in indexed if hid in rank]
-    in_seq.sort(key=lambda x: x[1])
-    in_seq_ids = [hid for hid, _ in in_seq]
-    rest = [hid for hid, _ in indexed if hid not in rank]
-    out = in_seq_ids + rest
+    def _sort_key(hid):
+        m = re.search(r'HF_(\d+)', str(hid))
+        return int(m.group(1)) if m else float('inf')
     seen = set()
-    return [x for x in out if not (x in seen or seen.add(x))]
+    unique = [x for x in houses if x and not (x in seen or seen.add(x))]
+    return sorted(unique, key=_sort_key)
 
 
 # ============================================================
 # Smart truncation for large search results
 # ============================================================
-def truncate_result(text, max_chars=10000):
-    """智能截断：精简字段 → 减少条数，保证JSON完整。"""
+def truncate_result(text, max_items=None, max_chars=10000):
+    """智能截断：先按条数截断 → 精简字段 → 减少条数，保证JSON完整。"""
     try:
         data = json.loads(text)
     except:
@@ -867,14 +760,15 @@ def truncate_result(text, max_chars=10000):
     if len(items) == 0:
         return text
 
+    # 按条数截断（无排序需求时只保留前N条给模型）
+    if max_items and len(items) > max_items:
+        items = items[:max_items]
+
     # 精简每条记录的字段
-    KEEP = {"house_id", "community", "district", "area", "price", "bedrooms",
-            "livingrooms", "bathrooms", "area_sqm", "floor", "total_floors",
-            "decoration", "orientation", "elevator", "rental_type",
-            "subway", "subway_station", "subway_distance", "commute_to_xierqi",
-            "utilities_type", "tags", "hidden_noise_level", "status",
-            "available_from", "listing_platform", "noise_level",
-            "distance_to_landmark", "walking_distance", "walking_duration"}
+    KEEP = {"house_id", "community", "district", "area", "price",
+            "bedrooms", "area_sqm", "decoration", "orientation", "elevator",
+            "rental_type", "subway_station", "subway_distance",
+            "commute_to_xierqi", "tags", "status", "available_from"}
 
     compact = []
     for item in items:
@@ -1019,14 +913,21 @@ def run_agent(model_ip, session_id, user_message):
     elif "安居客" in user_message:
         state["last_platform"] = "安居客"
 
-    # 显式动作快路径：保障租/退/下架一定命中接口，且少一次模型调用
+    # 显式动作快路径：仅在用户消息中有明确HF_xxx时才走快路径
     fast = _try_fast_action(user_message, state)
     if fast is not None:
         return fast
 
-    # 对“这套/那套”补充最近房源ID提示，减少模型误指代
-    if any(k in user_message for k in ["这套", "那套", "它", "这个"]) and state.get("last_house_id"):
-        user_message = f"{user_message}（当前指代房源ID：{state['last_house_id']}）"
+    # ★ 修改: 提供历史房源列表供模型自行判断指代，不强制指定某个ID
+    history_ids = state.get("last_house_ids", [])
+    last_id = state.get("last_house_id")
+    if history_ids or last_id:
+        hint_parts = []
+        if last_id:
+            hint_parts.append(f"最近讨论的房源：{last_id}")
+        if history_ids and len(history_ids) > 1:
+            hint_parts.append(f"本轮对话涉及过的房源：{','.join(history_ids[:10])}")
+        user_message = f"{user_message}\n（参考信息：{'；'.join(hint_parts)}。请根据对话上下文判断用户实际指的是哪套。）"
 
     session["history"].append({"role": "user", "content": user_message})
 
@@ -1061,6 +962,9 @@ def run_agent(model_ip, session_id, user_message):
         if tool_calls:
             logger.info(f"[{session_id}] {len(tool_calls)} tool call(s)")
 
+            # 搜索类工具集合——这些工具的结果可以直接拦截返回
+            SEARCH_TOOLS = {"search_houses_by_platform", "get_houses_by_community", "get_houses_nearby"}
+
             for idx, tc in enumerate(tool_calls):
                 fn = tc["function"]["name"]
                 try:
@@ -1071,18 +975,103 @@ def run_agent(model_ip, session_id, user_message):
                 logger.info(f"[{session_id}] Tool[{idx+1}] {fn}({json.dumps(fa, ensure_ascii=False)[:300]})")
 
                 output = execute_tool(fn, fa, user_text=raw_user_message)
+
+                ok = _tool_success(output)
+
+                # ★ 搜索类工具：直接拦截，提取ID列表拼好response返回，省掉第二次模型调用
+                if fn in SEARCH_TOOLS and ok:
+                    parsed = _safe_json_loads(output)
+                    items, total = _extract_items_and_total(parsed) if isinstance(parsed, dict) else ([], 0)
+
+                    # 基于用户原文中的软条件做二次过滤（API不支持这些作为搜索参数）
+                    user_lower = (raw_user_message or "").lower()
+                    filtered_items = items
+                    if "安静" in user_lower:
+                        filtered_items = [it for it in filtered_items
+                                          if isinstance(it, dict) and
+                                          str(it.get("hidden_noise_level", "")).strip() == "安静"]
+                    TAG_FILTERS = {
+                        "包水电": "免水电费", "免水电": "免水电费",
+                        "无中介": "无中介", "免中介": "无中介",
+                        "可短租": "可短租", "可月付": "可月付",
+                        "南北通透": "南北通透",
+                    }
+                    for keyword, tag_val in TAG_FILTERS.items():
+                        if keyword in user_lower:
+                            filtered_items = [it for it in filtered_items
+                                              if isinstance(it, dict) and
+                                              tag_val in (it.get("tags") or [])]
+
+                    ids = [str(it["house_id"]) for it in filtered_items
+                           if isinstance(it, dict) and it.get("house_id")]
+                    # 去重
+                    seen_ids = set()
+                    ids = [x for x in ids if not (x in seen_ids or seen_ids.add(x))]
+
+                    if ids:
+                        state["last_house_ids"] = ids[:20]
+                        state["last_house_id"] = ids[0]
+                    lp = fa.get("listing_platform")
+                    if lp in {"链家", "安居客", "58同城"}:
+                        state["last_platform"] = lp
+
+                    houses = ids[:5]
+                    if not state.get("explicit_sort_requested"):
+                        houses = _default_sort_houses(houses)
+                    filtered_total = len(ids)
+                    msg = f"找到{filtered_total}套房源" if filtered_total else "未找到符合条件的房源"
+                    content = json.dumps({"message": msg, "houses": houses}, ensure_ascii=False)
+
+                    # 把简要结果记入history供后续多轮使用
+                    session["history"].append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps({"summary": msg, "house_ids": ids[:20]}, ensure_ascii=False),
+                    })
+
+                    tool_results.append({"name": fn, "success": True, "output": output[:500]})
+                    logger.info(f"[{session_id}] Search intercepted: {houses}")
+                    return content, tool_results
+
+                # ★ 操作类工具：直接拦截，拼固定回复返回，省掉第二次模型调用
+                ACTION_TOOLS = {"rent_house", "terminate_rental", "take_offline"}
+                if fn in ACTION_TOOLS:
+                    house_id = fa.get("house_id", "")
+                    if ok:
+                        ACTION_MSG = {
+                            "rent_house": f"已成功租下{house_id}",
+                            "terminate_rental": f"已成功退租{house_id}",
+                            "take_offline": f"已成功下架{house_id}",
+                        }
+                        msg = ACTION_MSG.get(fn, f"操作完成：{house_id}")
+                    else:
+                        msg = f"操作失败：{house_id}"
+                    content = json.dumps({"message": msg, "houses": [house_id] if house_id else []}, ensure_ascii=False)
+                    if house_id:
+                        state["last_house_id"] = house_id
+
+                    session["history"].append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps({"result": msg}, ensure_ascii=False),
+                    })
+
+                    tool_results.append({"name": fn, "success": ok, "output": output[:500]})
+                    logger.info(f"[{session_id}] Action intercepted: {fn} {house_id} ok={ok}")
+                    return content, tool_results
+
+                # 非搜索类工具：正常截断后喂回模型
                 output = truncate_result(output)
 
                 logger.info(f"[{session_id}] Tool[{idx+1}] result len={len(output)} preview={output[:300]}")
 
-                ok = _tool_success(output)
                 tool_results.append({"name": fn, "success": ok, "output": output[:500]})
 
                 ids = _extract_house_ids_from_tool_output(output)
                 if ids:
                     state["last_house_ids"] = ids[:20]
                     state["last_house_id"] = ids[0]
-                if fn in {"search_houses_by_platform", "get_houses_by_community", "get_houses_nearby"}:
+                if fn in SEARCH_TOOLS:
                     lp = fa.get("listing_platform")
                     if lp in {"链家", "安居客", "58同城"}:
                         state["last_platform"] = lp
@@ -1098,17 +1087,41 @@ def run_agent(model_ip, session_id, user_message):
         content = message.get("content", "")
         if content:
             content = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL).strip()
+
+        # ★ 修改: 从最终回复中提取house_ids更新指代状态
+        reply_ids = extract_house_ids(content)
+        if reply_ids:
+            state["last_house_id"] = reply_ids[0]
+            state["last_house_ids"] = reply_ids[:20]
+
         logger.info(f"[{session_id}] Final ({len(content)}): {content[:500]}")
         return content, tool_results
 
     content = message.get("content", "") if message else "抱歉，处理超时"
     content = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL).strip()
+
+    # ★ 修改: 兜底return前也更新
+    reply_ids = extract_house_ids(content)
+    if reply_ids:
+        state["last_house_id"] = reply_ids[0]
+        state["last_house_ids"] = reply_ids[:20]
+
     return content, tool_results
 
 
 # ============================================================
 # Response formatting - 多级兜底JSON提取（吸收对方逻辑）
 # ============================================================
+
+# ★ 新增: 从可能带描述的字符串中提取纯HF_xxx编号
+def _clean_house_id(raw):
+    """从可能带描述的字符串中提取纯HF_xxx编号"""
+    if not raw:
+        return None
+    m = re.search(r'\bHF_\d+\b', str(raw))
+    return m.group(0) if m else None
+
+
 def extract_house_ids(text):
     """从文本中提取所有HF_xxx格式的ID"""
     ids = re.findall(r"\bHF_\d+\b", text or "")
@@ -1121,16 +1134,17 @@ def format_response(session_id, content, tool_results, duration_ms):
     response_text = content
     state = sessions.get(session_id, {}).get("state", {})
     explicit_sort = bool(state.get("explicit_sort_requested"))
-    default_seq = state.get("last_house_ids", []) if isinstance(state, dict) else []
+
 
     # (1) 直接解析为JSON
     try:
         data = json.loads(content)
         if isinstance(data, dict) and isinstance(data.get("houses"), list):
             msg = str(data.get("message", "")).strip() or "为您找到以下房源："
-            houses = [str(x) for x in data["houses"] if x and str(x).strip()]
+            # ★ 修改: 清洗houses，只保留纯HF_xxx
+            houses = [h for h in (_clean_house_id(x) for x in data["houses"]) if h]
             if not explicit_sort:
-                houses = _reorder_by_default_sequence(houses, default_seq)
+                houses = _default_sort_houses(houses)
             houses = houses[:5]
             response_text = json.dumps({"message": msg, "houses": houses}, ensure_ascii=False)
             logger.info(f"[{session_id}] JSON(direct): houses={houses}")
@@ -1145,9 +1159,9 @@ def format_response(session_id, content, tool_results, duration_ms):
         data = json.loads(cleaned.strip())
         if isinstance(data, dict) and isinstance(data.get("houses"), list):
             msg = str(data.get("message", "")).strip() or "为您找到以下房源："
-            houses = [str(x) for x in data["houses"] if x and str(x).strip()]
+            houses = [h for h in (_clean_house_id(x) for x in data["houses"]) if h]
             if not explicit_sort:
-                houses = _reorder_by_default_sequence(houses, default_seq)
+                houses = _default_sort_houses(houses)
             houses = houses[:5]
             response_text = json.dumps({"message": msg, "houses": houses}, ensure_ascii=False)
             logger.info(f"[{session_id}] JSON(fenced): houses={houses}")
@@ -1168,9 +1182,9 @@ def format_response(session_id, content, tool_results, duration_ms):
                         data = json.loads(content[start:i+1])
                         if isinstance(data, dict) and isinstance(data.get("houses"), list):
                             msg = str(data.get("message", "")).strip() or "为您找到以下房源："
-                            houses = [str(x) for x in data["houses"] if x and str(x).strip()]
+                            houses = [h for h in (_clean_house_id(x) for x in data["houses"]) if h]
                             if not explicit_sort:
-                                houses = _reorder_by_default_sequence(houses, default_seq)
+                                houses = _default_sort_houses(houses)
                             houses = houses[:5]
                             response_text = json.dumps({"message": msg, "houses": houses}, ensure_ascii=False)
                             logger.info(f"[{session_id}] JSON(bracket): houses={houses}")
@@ -1189,7 +1203,7 @@ def format_response(session_id, content, tool_results, duration_ms):
 
     if houses:
         if not explicit_sort:
-            houses = _reorder_by_default_sequence(houses, default_seq)
+            houses = _default_sort_houses(houses)
         houses = houses[:5]
         response_text = json.dumps({"message": content or "为您找到以下房源：", "houses": houses}, ensure_ascii=False)
         logger.info(f"[{session_id}] JSON(fallback): houses={houses}")
